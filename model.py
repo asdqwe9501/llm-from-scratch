@@ -152,7 +152,12 @@ class Block(nn.Module):
 
 
 class GPTLanguageModel(nn.Module):
-    """완성된 GPT-like 언어 모델."""
+    """완성된 GPT-like 언어 모델.
+
+    참고: 프로덕션 Transformer는 보통 Attention/FFN 뒤에 Dropout을 추가합니다.
+    (Head.forward의 wei 뒤, FeedForward.net의 마지막 Linear 뒤)
+    교육 목적으로 여기서는 생략했지만, 큰 모델/데이터에서는 과적합 방지에 중요합니다.
+    """
 
     def __init__(self):
         super().__init__()
@@ -206,15 +211,22 @@ for step in range(max_iters):
 
 # ─────────────────────────────────────────
 # 체크포인트 저장
+# vocab(stoi, itos)도 함께 저장: 다른 환경에서 로드할 때 필요
 # ─────────────────────────────────────────
-torch.save(model.state_dict(), checkpoint)
+torch.save({'state_dict': model.state_dict(), 'stoi': stoi, 'itos': itos}, checkpoint)
 print(f"\n모델 저장 완료: {checkpoint}")
 
 # ─────────────────────────────────────────
 # 체크포인트 로드 후 텍스트 생성
 # ─────────────────────────────────────────
+ckpt   = torch.load(checkpoint, map_location=device, weights_only=False)
+stoi   = ckpt['stoi']
+itos   = ckpt['itos']
+encode = lambda s: [stoi[c] for c in s]
+decode = lambda l: ''.join(itos[i] for i in l)
+
 model2 = GPTLanguageModel().to(device)
-model2.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True))
+model2.load_state_dict(ckpt['state_dict'])
 model2.eval()
 print(f"모델 로드 완료: {checkpoint}")
 
