@@ -239,9 +239,32 @@ llm-from-scratch/
 ├── step5_transformer.py    # + LayerNorm + Residual + 블록 스태킹
 ├── model.py                # 완성 GPT-like model (save/load 포함)
 ├── download_data.py        # tinyshakespeare 다운로드
+├── download_korean_data.py # 한국어 위키피디아 수집
+├── korean_model.py         # 한국어 GPT 모델 (n_embd=128)
 ├── requirements.txt        # torch
 └── design.md               # 설계 문서
 ```
+
+---
+
+## 한국어 실험 결과
+
+```bash
+python download_korean_data.py   # 한국어 위키피디아 알찬 글 수집
+python korean_model.py           # 한국어 모델 학습 + 생성
+```
+
+| 항목 | 영어 (셰익스피어) | 한국어 (위키피디아) |
+|---|---|---|
+| 데이터 | 1,115,394자 | 493,692자 |
+| vocab | 65자 | 2,396자 |
+| n_embd | 64 | 128 |
+| 파라미터 수 | 211,777 | 1,415,772 |
+| 초기 loss | ~4.3 | ~7.9 (log(2396)=7.78) |
+| 최종 val loss | ~1.9 | ~3.3 |
+
+한국어는 vocab이 37배 크기 때문에 초기 loss가 높습니다 (무작위 예측 = log(vocab_size)).
+동일한 학습 조건에서 val loss ~3.3 — 한글 단어와 조사 패턴이 생성 텍스트에 나타납니다.
 
 ---
 
@@ -250,4 +273,4 @@ llm-from-scratch/
 - 하이퍼파라미터를 바꿔보세요: `n_embd`, `n_heads`, `n_layers`, `block_size`
 - Dropout을 직접 추가해보세요 (`Head.forward`의 `wei` 뒤, `FeedForward.net` 마지막 Linear 뒤)
 - `block_size`를 늘려서 더 긴 문맥을 학습시켜보세요
-- 한국어 텍스트로 바꿔서 실험해보세요 (`data/input.txt` 교체)
+- 한국어 데이터를 더 모아서 (5000 iter 더) 결과가 개선되는지 확인해보세요
