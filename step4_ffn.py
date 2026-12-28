@@ -1,28 +1,28 @@
 """
 Step 4: Feed-Forward Network (FFN)
 ====================================
-Step 3 대비 추가된 것:
-  1. FeedForward: 각 토큰 위치에서 독립적으로 비선형 변환
+Added since Step 3:
+  1. FeedForward: a nonlinear transform applied at each token position independently
 
-[왜 FFN이 필요한가?]
-Attention은 "어떤 토큰을 얼마나 봐야 하는가"를 결정합니다.
-하지만 모은 정보를 "어떻게 활용할지"는 별도의 처리가 필요합니다.
+[Why do we need a feed-forward network?]
+Attention decides which tokens to look at, and how much.
+Making use of the gathered information needs a separate step.
 
-FFN은 각 토큰 위치에서 독립적으로 작동합니다:
-  - 입력: 한 토큰의 n_embd 차원 벡터
-  - 출력: 같은 차원이지만 비선형 변환된 벡터
-  - 전체 시퀀스에 동일한 가중치를 공유 (position-wise)
+The FFN works on each token position independently:
+  - input: one token's n_embd-dimensional vector
+  - output: a vector of the same size after a nonlinear transform
+  - the same weights are shared across the sequence (position-wise)
 
-[구조]
+[Structure]
   Linear(n_embd → 4*n_embd) → GELU → Linear(4*n_embd → n_embd)
 
-  4×로 넓혔다가 다시 줄이는 이유:
-  넓은 공간에서 비선형 변환 → 복잡한 패턴 표현 가능
+  Why expand by 4× and then shrink back:
+  a nonlinear transform in a wider space can express more complex patterns
 
 [GELU vs ReLU]
-  ReLU(x) = max(0, x)         ← 단순, 음수는 무조건 0
-  GELU(x) = x * Φ(x)         ← 부드러운 비선형, GPT-2에서 사용
-  학습이 더 안정적이고 성능이 좋아 현대 모델에서 선호됨
+  ReLU(x) = max(0, x)         ← simple; negatives always become 0
+  GELU(x) = x * Φ(x)         ← smooth nonlinearity, used in GPT-2
+  GELU is smooth around 0 and still passes a small gradient for negative inputs
 """
 
 import torch
@@ -32,7 +32,7 @@ import torch.nn.functional as F
 torch.manual_seed(1337)
 
 # ─────────────────────────────────────────
-# 하이퍼파라미터
+# Hyperparameters
 # ─────────────────────────────────────────
 batch_size    = 32
 block_size    = 64
@@ -45,7 +45,7 @@ n_embd        = 64
 n_heads       = 4
 
 # ─────────────────────────────────────────
-# 데이터 로드 및 Tokenizer
+# Load data and tokenizer
 # ─────────────────────────────────────────
 with open('data/input.txt', 'r') as f:
     text = f.read()
@@ -84,7 +84,7 @@ def estimate_loss(model):
     return out
 
 # ─────────────────────────────────────────
-# Head (Step 2,3과 동일)
+# Head (same as Steps 2 and 3)
 # ─────────────────────────────────────────
 class Head(nn.Module):
 
@@ -107,7 +107,7 @@ class Head(nn.Module):
         return wei @ v
 
 # ─────────────────────────────────────────
-# MultiHeadAttention (Step 3과 동일)
+# MultiHeadAttention (same as Step 3)
 # ─────────────────────────────────────────
 class MultiHeadAttention(nn.Module):
 
@@ -121,18 +121,18 @@ class MultiHeadAttention(nn.Module):
         return self.proj(out)
 
 # ─────────────────────────────────────────
-# FeedForward ← 새로 추가
+# FeedForward ← new
 #
-# [흐름]
-#   입력 x: (B, T, n_embd)
-#   → Linear: (B, T, 4*n_embd)   넓은 공간으로 확장
-#   → GELU:   비선형 활성화       복잡한 패턴 표현
-#   → Linear: (B, T, n_embd)     원래 차원으로 압축
-#   출력: (B, T, n_embd)
+# [Flow]
+#   input x: (B, T, n_embd)
+#   → Linear: (B, T, 4*n_embd)   expand to a wider space
+#   → GELU:   nonlinearity        express complex patterns
+#   → Linear: (B, T, n_embd)     compress to the original size
+#   output: (B, T, n_embd)
 #
-# 중요: FFN은 각 토큰 위치를 독립적으로 처리합니다.
-#       토큰 간 정보 교환은 Attention의 역할.
-#       FFN은 모은 정보를 각 위치에서 "소화"하는 역할.
+# Important: the FFN processes each token position independently.
+#       Exchanging information between tokens is attention's job.
+#       The FFN "digests" the gathered information at each position.
 # ─────────────────────────────────────────
 class FeedForward(nn.Module):
 
@@ -158,7 +158,7 @@ class LanguageModelV4(nn.Module):
         self.token_embedding    = nn.Embedding(vocab_size, n_embd)
         self.position_embedding = nn.Embedding(block_size, n_embd)
         self.sa                 = MultiHeadAttention(n_heads, head_size)
-        self.ffwd               = FeedForward(n_embd)   # ← 추가
+        self.ffwd               = FeedForward(n_embd)   # ← added
         self.lm_head            = nn.Linear(n_embd, vocab_size)
 
     def forward(self, idx, targets=None):
@@ -166,8 +166,8 @@ class LanguageModelV4(nn.Module):
         tok_emb = self.token_embedding(idx)
         pos_emb = self.position_embedding(torch.arange(T, device=device))
         x       = tok_emb + pos_emb
-        x       = self.sa(x)      # Attention: 토큰 간 정보 교환
-        x       = self.ffwd(x)    # FFN: 각 위치에서 정보 처리 ← 추가
+        x       = self.sa(x)      # Attention: exchange information between tokens
+        x       = self.ffwd(x)    # FFN: process information at each position ← added
         logits  = self.lm_head(x)
 
         if targets is None:
@@ -191,13 +191,13 @@ class LanguageModelV4(nn.Module):
         return idx
 
 # ─────────────────────────────────────────
-# 학습
+# Training
 # ─────────────────────────────────────────
 model     = LanguageModelV4().to(device)
 optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-print(f"학습 시작 (device: {device})")
-print(f"모델 파라미터 수: {sum(p.numel() for p in model.parameters()):,}")
+print(f"Training started (device: {device})")
+print(f"Model parameters: {sum(p.numel() for p in model.parameters()):,}")
 
 for step in range(max_iters):
     if step % eval_interval == 0:
@@ -211,10 +211,10 @@ for step in range(max_iters):
     optimizer.step()
 
 # ─────────────────────────────────────────
-# 텍스트 생성
+# Text generation
 # ─────────────────────────────────────────
 print("\n" + "="*50)
-print("생성된 텍스트 (MultiHead + FFN):")
+print("Generated text (multi-head + FFN):")
 print("="*50)
 context   = torch.zeros((1, 1), dtype=torch.long, device=device)
 generated = model.generate(context, max_new_tokens=400)

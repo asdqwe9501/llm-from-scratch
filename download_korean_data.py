@@ -1,9 +1,9 @@
 """
-한국어 위키피디아 "알찬 글" 카테고리에서 텍스트를 수집합니다.
-알찬 글 = Wikipedia 편집자들이 선정한 고품질 긴 문서들.
-랜덤 문서보다 훨씬 길어서 적은 API 호출로 많은 텍스트를 얻을 수 있음.
+Collects text from the "featured" and "good" article categories of Korean Wikipedia.
+These are long, high-quality articles selected by Wikipedia editors.
+They are much longer than random articles, so few API calls yield a lot of text.
 
-urllib만 사용, 추가 패키지 없음.
+Uses only urllib, no extra packages.
 """
 
 import urllib.request
@@ -16,7 +16,7 @@ import re
 os.makedirs("data", exist_ok=True)
 
 API     = "https://ko.wikipedia.org/w/api.php"
-TARGET  = 4_500_000   # 목표 바이트 (기존 데이터 포함)
+TARGET  = 4_500_000   # target size in bytes (including existing data)
 HEADERS = {"User-Agent": "llm-edu-bot/1.0 (educational; contact: test@example.com)"}
 
 
@@ -30,14 +30,14 @@ def api_get(params, retry=3):
         except Exception as e:
             if attempt < retry - 1:
                 wait = (attempt + 1) * 5
-                print(f"  재시도 {attempt+1} ({wait}초 대기)...")
+                print(f"  retry {attempt+1} (waiting {wait}s)...")
                 time.sleep(wait)
             else:
                 raise
 
 
 def get_featured_titles():
-    """알찬 글 카테고리에서 문서 제목 목록 반환."""
+    """Return the list of article titles in the featured-article category."""
     titles = []
     cmcontinue = None
     while len(titles) < 200:
@@ -62,7 +62,7 @@ def get_featured_titles():
 
 
 def fetch_text(title):
-    """문서 본문 텍스트 반환."""
+    """Return the plain text of an article."""
     data = api_get({
         "action":          "query",
         "prop":            "extracts",
@@ -79,24 +79,24 @@ def fetch_text(title):
 def clean(text):
     text = re.sub(r'\n{3,}', '\n\n', text)
     text = re.sub(r'={2,}[^=]*={2,}', '', text)
-    # 짧은 영문 괄호 주석 제거
+    # Remove short parentheticals in Latin letters
     text = re.sub(r'\([A-Za-z0-9\s,.\-]{1,50}\)', '', text)
     return text.strip()
 
 
 def long_paragraphs(text):
-    """중복 검사에 쓰는 긴 문단(60자 이상) 집합."""
+    """Set of long paragraphs (60+ characters), used to detect duplicates."""
     return {p for p in text.split("\n") if len(p) >= 60}
 
 
-# ── 기존 데이터 로드 (추가 모드) ──────────────────────
+# ── Load existing data (append mode) ──────────────────
 existing_text = ""
 if os.path.exists("data/korean.txt"):
     with open("data/korean.txt", "r", encoding="utf-8") as f:
         existing_text = f.read()
-    print(f"기존 데이터 로드: {len(existing_text):,}자")
+    print(f"Loaded existing data: {len(existing_text):,} characters")
 
-# ── 카테고리 목록 수집 ─────────────────────────────────
+# ── Collect the article lists ─────────────────────────
 def get_category_titles(category, limit=200):
     titles = []
     cmcontinue = None
@@ -117,26 +117,26 @@ def get_category_titles(category, limit=200):
             break
     return titles
 
-print("카테고리 목록 수집 중...")
+print("Collecting category lists...")
 all_titles = []
-for cat in ["분류:알찬_글", "분류:좋은_글"]:
+for cat in ["분류:알찬_글", "분류:좋은_글"]:  # featured articles, good articles
     try:
         t = get_category_titles(cat, limit=300)
-        print(f"  {cat}: {len(t)}개")
+        print(f"  {cat}: {len(t)} articles")
         all_titles.extend(t)
         time.sleep(2)
     except Exception as e:
-        print(f"  {cat} 실패: {e}")
+        print(f"  {cat} failed: {e}")
 
-# 중복 제거
+# Remove duplicates
 all_titles = list(dict.fromkeys(all_titles))
-print(f"  총 {len(all_titles)}개 (중복 제거 후)")
+print(f"  {len(all_titles)} total (after removing duplicates)")
 
 collected = [existing_text] if existing_text else []
 total     = len(existing_text.encode("utf-8"))
 seen      = long_paragraphs(existing_text)
 
-print(f"\n본문 수집 시작 (목표: {TARGET:,} bytes, 현재: {total:,} bytes)...")
+print(f"\nCollecting article text (target: {TARGET:,} bytes, current: {total:,} bytes)...")
 
 for i, title in enumerate(all_titles):
     if total >= TARGET:
@@ -150,19 +150,19 @@ for i, title in enumerate(all_titles):
         if len(text) < 300:
             time.sleep(1)
             continue
-        # 긴 문단의 절반 이상이 이미 있으면 같은 문서로 보고 스킵
+        # If at least half of the long paragraphs already exist, treat it as the same article and skip
         paragraphs = long_paragraphs(text)
         if paragraphs and len(paragraphs & seen) * 2 >= len(paragraphs):
-            print(f"  [{i+1}/{len(all_titles)}] '{title}' 중복, 건너뜀")
+            print(f"  [{i+1}/{len(all_titles)}] '{title}' duplicate, skipped")
             time.sleep(1)
             continue
         seen |= paragraphs
         collected.append(text)
         total += len(text.encode("utf-8"))
-        print(f"  [{i+1}/{len(all_titles)}] '{title}' +{len(text):,}자 (누적: {total:,} bytes)")
+        print(f"  [{i+1}/{len(all_titles)}] '{title}' +{len(text):,} characters (total: {total:,} bytes)")
         time.sleep(2)
     except Exception as e:
-        print(f"  [{i+1}] '{title}' 실패: {e}")
+        print(f"  [{i+1}] '{title}' failed: {e}")
         time.sleep(5)
 
 full_text = "\n\n".join(collected)
@@ -171,8 +171,8 @@ with open("data/korean.txt", "w", encoding="utf-8") as f:
     f.write(full_text)
 
 unique_chars = len(set(full_text))
-print(f"\n완료!")
-print(f"총 {len(full_text):,}자 저장 -> data/korean.txt")
-print(f"고유 문자 수: {unique_chars}")
-print(f"\n샘플 (첫 300자):")
+print(f"\nDone!")
+print(f"Saved {len(full_text):,} characters -> data/korean.txt")
+print(f"Unique characters: {unique_chars}")
+print(f"\nSample (first 300 characters):")
 print(full_text[:300])

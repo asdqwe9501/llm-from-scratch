@@ -1,24 +1,24 @@
 """
-model.py: 완성된 GPT-like Language Model
+model.py: the finished GPT-like language model
 ==========================================
-Step 5의 클린 통합 버전.
-학습, 저장, 로드, 텍스트 생성 전체 파이프라인 포함.
+A clean, combined version of Step 5.
+Covers the full pipeline: training, saving, loading and text generation.
 
-구조 요약:
-  토큰 임베딩 + 위치 임베딩
-  → n_layers개의 Block
-     (각 Block = MultiHeadAttention + FFN, 각각 LayerNorm + Residual)
-  → 최종 LayerNorm
+Structure:
+  token embedding + position embedding
+  → n_layers Blocks
+     (each Block = MultiHeadAttention + FFN, each with LayerNorm + residual)
+  → final LayerNorm
   → Linear (n_embd → vocab_size)
-  → 텍스트 생성
+  → text generation
 
-단계별 성능 비교:
-  step1_bigram.py      : val loss ~3.3  (한 문자만 봄)
-  step2_attention.py   : val loss ~2.5  (single-head attention 추가)
+Results by step:
+  step1_bigram.py      : val loss ~3.3  (sees one character)
+  step2_attention.py   : val loss ~2.5  (adds single-head attention)
   step3_multihead.py   : val loss ~2.3  (multi-head attention)
-  step4_ffn.py         : val loss ~2.2  (FFN 추가)
+  step4_ffn.py         : val loss ~2.2  (adds the FFN)
   step5_transformer.py : val loss ~1.9  (LayerNorm + Residual + 4 blocks)
-  model.py             : val loss ~1.9  (동일 구조, 클린 버전)
+  model.py             : val loss ~1.9  (same architecture, clean version)
 """
 
 import torch
@@ -29,7 +29,7 @@ import os
 torch.manual_seed(1337)
 
 # ─────────────────────────────────────────
-# 하이퍼파라미터
+# Hyperparameters
 # ─────────────────────────────────────────
 batch_size    = 32
 block_size    = 64
@@ -44,7 +44,7 @@ n_layers      = 4
 checkpoint    = 'model.pt'
 
 # ─────────────────────────────────────────
-# 데이터 로드 및 Tokenizer
+# Load data and tokenizer
 # ─────────────────────────────────────────
 with open('data/input.txt', 'r') as f:
     text = f.read()
@@ -83,7 +83,7 @@ def estimate_loss(model):
     return out
 
 # ─────────────────────────────────────────
-# 모델 컴포넌트
+# Model components
 # ─────────────────────────────────────────
 
 class Head(nn.Module):
@@ -108,7 +108,7 @@ class Head(nn.Module):
 
 
 class MultiHeadAttention(nn.Module):
-    """n개의 Head를 병렬 실행 후 concat."""
+    """Run n heads in parallel, then concatenate."""
 
     def __init__(self, num_heads: int, head_size: int):
         super().__init__()
@@ -120,7 +120,7 @@ class MultiHeadAttention(nn.Module):
 
 
 class FeedForward(nn.Module):
-    """각 토큰 위치에서 독립적으로 작동하는 비선형 변환."""
+    """Nonlinear transform applied independently at each token position."""
 
     def __init__(self, n_embd: int):
         super().__init__()
@@ -135,7 +135,7 @@ class FeedForward(nn.Module):
 
 
 class Block(nn.Module):
-    """Transformer 블록: MultiHeadAttention + FFN, 각각 LayerNorm + Residual."""
+    """Transformer block: MultiHeadAttention + FFN, each with LayerNorm + residual."""
 
     def __init__(self, n_embd: int, n_heads: int):
         super().__init__()
@@ -152,11 +152,11 @@ class Block(nn.Module):
 
 
 class GPTLanguageModel(nn.Module):
-    """완성된 GPT-like 언어 모델.
+    """The finished GPT-like language model.
 
-    참고: 프로덕션 Transformer는 보통 Attention/FFN 뒤에 Dropout을 추가합니다.
-    (Head.forward의 wei 뒤, FeedForward.net의 마지막 Linear 뒤)
-    교육 목적으로 여기서는 생략했지만, 큰 모델/데이터에서는 과적합 방지에 중요합니다.
+    Note: dropout can be added after the attention weights and the FFN
+    (after wei in Head.forward, and after the last Linear in FeedForward.net).
+    It is left out here for simplicity. It helps against overfitting when data is limited.
     """
 
     def __init__(self):
@@ -189,16 +189,16 @@ class GPTLanguageModel(nn.Module):
             idx       = torch.cat([idx, torch.multinomial(probs, 1)], dim=1)
         return idx
 
-# import할 때는 학습하지 않고, `python model.py`로 실행할 때만 학습합니다.
+# Importing this file does not train. Training runs only with `python model.py`.
 if __name__ == "__main__":
     # ─────────────────────────────────────────
-    # 학습
+    # Training
     # ─────────────────────────────────────────
     model     = GPTLanguageModel().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-    print(f"학습 시작 (device: {device})")
-    print(f"모델 파라미터 수: {sum(p.numel() for p in model.parameters()):,}")
+    print(f"Training started (device: {device})")
+    print(f"Model parameters: {sum(p.numel() for p in model.parameters()):,}")
 
     for step in range(max_iters):
         if step % eval_interval == 0:
@@ -212,14 +212,14 @@ if __name__ == "__main__":
         optimizer.step()
 
     # ─────────────────────────────────────────
-    # 체크포인트 저장
-    # vocab(stoi, itos)도 함께 저장: 다른 환경에서 로드할 때 필요
+    # Save checkpoint
+    # Save the vocabulary (stoi, itos) too: needed to decode the output elsewhere
     # ─────────────────────────────────────────
     torch.save({'state_dict': model.state_dict(), 'stoi': stoi, 'itos': itos}, checkpoint)
-    print(f"\n모델 저장 완료: {checkpoint}")
+    print(f"\nModel saved: {checkpoint}")
 
     # ─────────────────────────────────────────
-    # 체크포인트 로드 후 텍스트 생성
+    # Load the checkpoint and generate text
     # ─────────────────────────────────────────
     ckpt   = torch.load(checkpoint, map_location=device, weights_only=False)
     stoi   = ckpt['stoi']
@@ -230,10 +230,10 @@ if __name__ == "__main__":
     model2 = GPTLanguageModel().to(device)
     model2.load_state_dict(ckpt['state_dict'])
     model2.eval()
-    print(f"모델 로드 완료: {checkpoint}")
+    print(f"Model loaded: {checkpoint}")
 
     print("\n" + "="*60)
-    print("생성된 텍스트 (로드된 모델, 500 tokens):")
+    print("Generated text (loaded model, 500 tokens):")
     print("="*60)
     context   = torch.zeros((1, 1), dtype=torch.long, device=device)
     generated = model2.generate(context, max_new_tokens=500)

@@ -1,27 +1,27 @@
 """
-korean_model.py: 한국어 위키피디아로 학습하는 GPT-like 언어 모델
+korean_model.py: a GPT-like language model trained on Korean Wikipedia
 =================================================================
-model.py 기반. 변경 사항:
-  - 데이터: data/korean.txt (한국어 위키피디아 알찬 글)
-  - n_embd: 64 -> 128 (vocab 3305로 커져서 표현력 보완)
+Based on model.py. Changes:
+  - data: data/korean.txt (articles from Korean Wikipedia)
+  - n_embd: 64 -> 128 (more capacity for the larger vocabulary of 3305)
   - checkpoint: korean_model.pt
 
-[영어 vs 한국어 비교]
-  영어 (tinyshakespeare)
-    vocab: 65자 (알파벳 + 구두점)
-    데이터: 1,115,394자
+[English vs Korean]
+  English (tinyshakespeare)
+    vocab: 65 (letters + punctuation)
+    data: 1,115,394 characters
     n_embd: 64
 
-  한국어 (위키피디아 알찬 글)
-    vocab: 3305자 (한글 음절 + 한자 + 구두점 + 영문)
-    데이터: 1,480,014자
-    n_embd: 128  <- 큰 vocab을 처리하기 위해 증가
+  Korean (Korean Wikipedia articles)
+    vocab: 3305 (Hangul syllables + Chinese characters + punctuation + Latin letters)
+    data: 1,480,014 characters
+    n_embd: 128  <- increased to handle the larger vocabulary
 
-[한국어 character-level 토크나이저]
-  영어와 완전히 동일한 방식:
+[Character-level tokenizer for Korean]
+  Works exactly as it does for English:
     '안' -> 0, '녕' -> 1, '하' -> 2 ...
-  다만 한글 음절(가~힣)이 11,172개 가능하지만,
-  실제 텍스트에 등장하는 것만 vocab에 포함됩니다.
+  There are 11,172 possible Hangul syllables (가 to 힣),
+  but only those that appear in the text are in the vocabulary.
 """
 
 import torch
@@ -31,7 +31,7 @@ import torch.nn.functional as F
 torch.manual_seed(1337)
 
 # ─────────────────────────────────────────
-# 하이퍼파라미터
+# Hyperparameters
 # ─────────────────────────────────────────
 batch_size    = 32
 block_size    = 64
@@ -40,13 +40,13 @@ eval_interval = 500
 learning_rate = 3e-4
 device        = 'cuda' if torch.cuda.is_available() else 'cpu'
 eval_iters    = 200
-n_embd        = 128   # 영어(64)보다 크게 — vocab이 약 50배 더 크므로
+n_embd        = 128   # larger than English (64) because the vocabulary is about 50x larger
 n_heads       = 4
 n_layers      = 4
 checkpoint    = 'korean_model.pt'
 
 # ─────────────────────────────────────────
-# 데이터 로드 및 Tokenizer
+# Load data and tokenizer
 # ─────────────────────────────────────────
 with open('data/korean.txt', 'r', encoding='utf-8') as f:
     text = f.read()
@@ -58,8 +58,8 @@ itos       = {i: ch for i, ch in enumerate(chars)}
 encode     = lambda s: [stoi[c] for c in s]
 decode     = lambda l: ''.join(itos[i] for i in l)
 
-print(f"vocab size: {vocab_size} (영어 65 대비 {vocab_size//65}배)")
-print(f"데이터: {len(text):,}자")
+print(f"vocab size: {vocab_size} ({vocab_size//65}x the 65 of English)")
+print(f"data: {len(text):,} characters")
 
 data       = torch.tensor(encode(text), dtype=torch.long)
 n          = int(0.9 * len(data))
@@ -88,7 +88,7 @@ def estimate_loss(model):
     return out
 
 # ─────────────────────────────────────────
-# 모델 컴포넌트 (model.py와 동일)
+# Model components (same as model.py)
 # ─────────────────────────────────────────
 
 class Head(nn.Module):
@@ -179,17 +179,17 @@ class GPTLanguageModel(nn.Module):
             idx       = torch.cat([idx, torch.multinomial(probs, 1)], dim=1)
         return idx
 
-# import할 때는 학습하지 않고, `python korean_model.py`로 실행할 때만 학습합니다.
+# Importing this file does not train. Training runs only with `python korean_model.py`.
 if __name__ == "__main__":
     # ─────────────────────────────────────────
-    # 학습
+    # Training
     # ─────────────────────────────────────────
     model     = GPTLanguageModel().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-    print(f"\n학습 시작 (device: {device})")
-    print(f"모델 파라미터 수: {sum(p.numel() for p in model.parameters()):,}")
-    print(f"  [참고] 영어 모델(n_embd=64): 211,777개")
+    print(f"\nTraining started (device: {device})")
+    print(f"Model parameters: {sum(p.numel() for p in model.parameters()):,}")
+    print(f"  [note] English model (n_embd=64): 211,777")
 
     for step in range(max_iters):
         if step % eval_interval == 0:
@@ -203,13 +203,13 @@ if __name__ == "__main__":
         optimizer.step()
 
     # ─────────────────────────────────────────
-    # 체크포인트 저장 (vocab 포함)
+    # Save checkpoint (including the vocabulary)
     # ─────────────────────────────────────────
     torch.save({'state_dict': model.state_dict(), 'stoi': stoi, 'itos': itos}, checkpoint)
-    print(f"\n모델 저장 완료: {checkpoint}")
+    print(f"\nModel saved: {checkpoint}")
 
     # ─────────────────────────────────────────
-    # 텍스트 생성
+    # Text generation
     # ─────────────────────────────────────────
     model.eval()
     context   = torch.zeros((1, 1), dtype=torch.long, device=device)
@@ -217,13 +217,13 @@ if __name__ == "__main__":
     result    = decode(generated[0].tolist())
 
     print("\n" + "="*60)
-    print("생성된 텍스트 (한국어 모델):")
+    print("Generated text (Korean model):")
     print("="*60)
-    # Windows 콘솔 인코딩 이슈 대비: 파일로도 저장
+    # Also save to a file, in case the Windows console can't print Korean
     with open("korean_generated.txt", "w", encoding="utf-8") as f:
         f.write(result)
-    print("생성 결과 -> korean_generated.txt 에 저장됨")
+    print("Output saved -> korean_generated.txt")
     try:
         print(result)
     except UnicodeEncodeError:
-        print("(콘솔 출력 불가 - korean_generated.txt 파일 확인)")
+        print("(can't print to this console - see korean_generated.txt)")

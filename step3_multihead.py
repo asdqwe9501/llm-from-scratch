@@ -1,24 +1,24 @@
 """
 Step 3: Multi-Head Attention
 ==============================
-Step 2 대비 추가된 것:
-  1. MultiHeadAttention: Head를 n_heads개 병렬로 실행 후 결과를 concat
-  2. projection layer: concat 후 n_embd 차원으로 선형 변환
+Added since Step 2:
+  1. MultiHeadAttention: run n_heads heads in parallel and concatenate the results
+  2. projection layer: linear transform to n_embd dimensions after concatenation
 
-[왜 Multi-Head가 필요한가?]
-단일 Head는 한 가지 "관점"에서만 집중합니다.
-Multi-Head는 여러 관점(문법, 의미, 위치 등)을 동시에 학습합니다.
+[Why do we need multiple heads?]
+A single head attends in only one way.
+Multiple heads can learn several views (grammar, meaning, position, ...) at once.
 
-예시:
-  head 1 → 주어-동사 관계 집중
-  head 2 → 시제 관련 단어 집중
-  head 3 → 감정/톤 관련 단어 집중
-  head 4 → 근접한 위치 단어 집중
+For intuition only (nobody assigns these roles; training decides them):
+  head 1 → subject-verb relations
+  head 2 → words related to tense
+  head 3 → words related to emotion or tone
+  head 4 → nearby positions
 
-4개 head의 출력(각 16차원)을 이어 붙이면 64차원 → 원래 크기 유지.
+Joining the outputs of 4 heads (16 dimensions each) gives 64, the original size.
 
 [Projection layer]
-concat 후 선형 변환을 거쳐 "head들의 정보를 통합"합니다.
+A linear transform after concatenation combines information across heads.
 """
 
 import torch
@@ -28,7 +28,7 @@ import torch.nn.functional as F
 torch.manual_seed(1337)
 
 # ─────────────────────────────────────────
-# 하이퍼파라미터
+# Hyperparameters
 # ─────────────────────────────────────────
 batch_size    = 32
 block_size    = 64
@@ -38,11 +38,11 @@ learning_rate = 3e-4
 device        = 'cuda' if torch.cuda.is_available() else 'cpu'
 eval_iters    = 200
 n_embd        = 64
-n_heads       = 4    # ← 추가: head 수
+n_heads       = 4    # ← added: number of heads
 # head_size = n_embd // n_heads = 16
 
 # ─────────────────────────────────────────
-# 데이터 로드 및 Tokenizer (Step 1,2와 동일)
+# Load data and tokenizer (same as Steps 1 and 2)
 # ─────────────────────────────────────────
 with open('data/input.txt', 'r') as f:
     text = f.read()
@@ -81,7 +81,7 @@ def estimate_loss(model):
     return out
 
 # ─────────────────────────────────────────
-# Head (Step 2와 동일)
+# Head (same as Step 2)
 # ─────────────────────────────────────────
 class Head(nn.Module):
 
@@ -104,19 +104,19 @@ class Head(nn.Module):
         return wei @ v
 
 # ─────────────────────────────────────────
-# MultiHeadAttention ← 새로 추가
+# MultiHeadAttention ← new
 #
-# [흐름]
-#   입력 x: (B, T, n_embd)
+# [Flow]
+#   input x: (B, T, n_embd)
 #
-#   1. n_heads개의 Head를 각각 실행
-#      각 Head: (B, T, n_embd) → (B, T, head_size)
+#   1. Run each of the n_heads heads
+#      each head: (B, T, n_embd) → (B, T, head_size)
 #
-#   2. 모든 Head 출력을 마지막 차원으로 이어 붙임 (concat)
+#   2. Concatenate all head outputs along the last dimension
 #      [h1(x), h2(x), h3(x), h4(x)] → (B, T, n_embd)
 #      (head_size × n_heads = (n_embd//n_heads) × n_heads = n_embd)
 #
-#   3. Projection: 선형 변환으로 head들의 정보를 통합
+#   3. Projection: a linear transform combines information across heads
 #      (B, T, n_embd) → (B, T, n_embd)
 # ─────────────────────────────────────────
 class MultiHeadAttention(nn.Module):
@@ -124,17 +124,17 @@ class MultiHeadAttention(nn.Module):
     def __init__(self, num_heads: int, head_size: int):
         super().__init__()
         self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
-        # concat 후 선형 변환: head들의 출력을 하나의 표현으로 통합
+        # Linear transform after concat: merges the head outputs into one representation
         self.proj  = nn.Linear(n_embd, n_embd)
 
     def forward(self, x):
-        # 각 head를 독립적으로 실행 후 결과를 이어 붙임
+        # Run each head independently, then concatenate the results
         out = torch.cat([h(x) for h in self.heads], dim=-1)  # (B, T, n_embd)
         out = self.proj(out)
         return out
 
 # ─────────────────────────────────────────
-# Language Model V3: MultiHeadAttention 적용
+# Language Model V3: uses MultiHeadAttention
 # ─────────────────────────────────────────
 class LanguageModelV3(nn.Module):
 
@@ -143,7 +143,7 @@ class LanguageModelV3(nn.Module):
         head_size = n_embd // n_heads   # 64 // 4 = 16
         self.token_embedding    = nn.Embedding(vocab_size, n_embd)
         self.position_embedding = nn.Embedding(block_size, n_embd)
-        self.sa                 = MultiHeadAttention(n_heads, head_size)  # ← 변경
+        self.sa                 = MultiHeadAttention(n_heads, head_size)  # ← changed
         self.lm_head            = nn.Linear(n_embd, vocab_size)
 
     def forward(self, idx, targets=None):
@@ -175,13 +175,13 @@ class LanguageModelV3(nn.Module):
         return idx
 
 # ─────────────────────────────────────────
-# 학습
+# Training
 # ─────────────────────────────────────────
 model     = LanguageModelV3().to(device)
 optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-print(f"학습 시작 (device: {device})")
-print(f"모델 파라미터 수: {sum(p.numel() for p in model.parameters()):,}")
+print(f"Training started (device: {device})")
+print(f"Model parameters: {sum(p.numel() for p in model.parameters()):,}")
 
 for step in range(max_iters):
     if step % eval_interval == 0:
@@ -195,10 +195,10 @@ for step in range(max_iters):
     optimizer.step()
 
 # ─────────────────────────────────────────
-# 텍스트 생성
+# Text generation
 # ─────────────────────────────────────────
 print("\n" + "="*50)
-print("생성된 텍스트 (Multi-Head Attention):")
+print("Generated text (multi-head attention):")
 print("="*50)
 context   = torch.zeros((1, 1), dtype=torch.long, device=device)
 generated = model.generate(context, max_new_tokens=400)

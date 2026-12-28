@@ -6,7 +6,7 @@ A small GPT-style language model built step by step in Python and PyTorch, from 
 
 For a detailed, beginner-friendly tour of the architecture, read [EXPLAINED.md](EXPLAINED.md).
 
-> Code comments and program output are in Korean.
+> The design notes in `design.md` and `docs/` are in Korean.
 
 ## Quick start
 
