@@ -189,50 +189,52 @@ class GPTLanguageModel(nn.Module):
             idx       = torch.cat([idx, torch.multinomial(probs, 1)], dim=1)
         return idx
 
-# ─────────────────────────────────────────
-# 학습
-# ─────────────────────────────────────────
-model     = GPTLanguageModel().to(device)
-optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+# import할 때는 학습하지 않고, `python model.py`로 실행할 때만 학습합니다.
+if __name__ == "__main__":
+    # ─────────────────────────────────────────
+    # 학습
+    # ─────────────────────────────────────────
+    model     = GPTLanguageModel().to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-print(f"학습 시작 (device: {device})")
-print(f"모델 파라미터 수: {sum(p.numel() for p in model.parameters()):,}")
+    print(f"학습 시작 (device: {device})")
+    print(f"모델 파라미터 수: {sum(p.numel() for p in model.parameters()):,}")
 
-for step in range(max_iters):
-    if step % eval_interval == 0:
-        losses = estimate_loss(model)
-        print(f"step {step:5d}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
+    for step in range(max_iters):
+        if step % eval_interval == 0:
+            losses = estimate_loss(model)
+            print(f"step {step:5d}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
 
-    xb, yb  = get_batch('train')
-    _, loss = model(xb, yb)
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
+        xb, yb  = get_batch('train')
+        _, loss = model(xb, yb)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
 
-# ─────────────────────────────────────────
-# 체크포인트 저장
-# vocab(stoi, itos)도 함께 저장: 다른 환경에서 로드할 때 필요
-# ─────────────────────────────────────────
-torch.save({'state_dict': model.state_dict(), 'stoi': stoi, 'itos': itos}, checkpoint)
-print(f"\n모델 저장 완료: {checkpoint}")
+    # ─────────────────────────────────────────
+    # 체크포인트 저장
+    # vocab(stoi, itos)도 함께 저장: 다른 환경에서 로드할 때 필요
+    # ─────────────────────────────────────────
+    torch.save({'state_dict': model.state_dict(), 'stoi': stoi, 'itos': itos}, checkpoint)
+    print(f"\n모델 저장 완료: {checkpoint}")
 
-# ─────────────────────────────────────────
-# 체크포인트 로드 후 텍스트 생성
-# ─────────────────────────────────────────
-ckpt   = torch.load(checkpoint, map_location=device, weights_only=False)
-stoi   = ckpt['stoi']
-itos   = ckpt['itos']
-encode = lambda s: [stoi[c] for c in s]
-decode = lambda l: ''.join(itos[i] for i in l)
+    # ─────────────────────────────────────────
+    # 체크포인트 로드 후 텍스트 생성
+    # ─────────────────────────────────────────
+    ckpt   = torch.load(checkpoint, map_location=device, weights_only=False)
+    stoi   = ckpt['stoi']
+    itos   = ckpt['itos']
+    encode = lambda s: [stoi[c] for c in s]
+    decode = lambda l: ''.join(itos[i] for i in l)
 
-model2 = GPTLanguageModel().to(device)
-model2.load_state_dict(ckpt['state_dict'])
-model2.eval()
-print(f"모델 로드 완료: {checkpoint}")
+    model2 = GPTLanguageModel().to(device)
+    model2.load_state_dict(ckpt['state_dict'])
+    model2.eval()
+    print(f"모델 로드 완료: {checkpoint}")
 
-print("\n" + "="*60)
-print("생성된 텍스트 (로드된 모델, 500 tokens):")
-print("="*60)
-context   = torch.zeros((1, 1), dtype=torch.long, device=device)
-generated = model2.generate(context, max_new_tokens=500)
-print(decode(generated[0].tolist()))
+    print("\n" + "="*60)
+    print("생성된 텍스트 (로드된 모델, 500 tokens):")
+    print("="*60)
+    context   = torch.zeros((1, 1), dtype=torch.long, device=device)
+    generated = model2.generate(context, max_new_tokens=500)
+    print(decode(generated[0].tolist()))

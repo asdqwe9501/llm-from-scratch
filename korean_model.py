@@ -3,7 +3,7 @@ korean_model.py: 한국어 위키피디아로 학습하는 GPT-like 언어 모�
 =================================================================
 model.py 기반. 변경 사항:
   - 데이터: data/korean.txt (한국어 위키피디아 알찬 글)
-  - n_embd: 64 -> 128 (vocab ~2396으로 커져서 표현력 보완)
+  - n_embd: 64 -> 128 (vocab 3305로 커져서 표현력 보완)
   - checkpoint: korean_model.pt
 
 [영어 vs 한국어 비교]
@@ -13,8 +13,8 @@ model.py 기반. 변경 사항:
     n_embd: 64
 
   한국어 (위키피디아 알찬 글)
-    vocab: ~2396자 (한글 음절 + 한자 + 구두점 + 영문)
-    데이터: ~493,692자
+    vocab: 3305자 (한글 음절 + 한자 + 구두점 + 영문)
+    데이터: 1,480,014자
     n_embd: 128  <- 큰 vocab을 처리하기 위해 증가
 
 [한국어 character-level 토크나이저]
@@ -35,12 +35,12 @@ torch.manual_seed(1337)
 # ─────────────────────────────────────────
 batch_size    = 32
 block_size    = 64
-max_iters     = 5000
+max_iters     = 7000
 eval_interval = 500
 learning_rate = 3e-4
 device        = 'cuda' if torch.cuda.is_available() else 'cpu'
 eval_iters    = 200
-n_embd        = 128   # 영어(64)보다 크게 — vocab이 37배 더 크므로
+n_embd        = 128   # 영어(64)보다 크게 — vocab이 약 50배 더 크므로
 n_heads       = 4
 n_layers      = 4
 checkpoint    = 'korean_model.pt'
@@ -179,49 +179,51 @@ class GPTLanguageModel(nn.Module):
             idx       = torch.cat([idx, torch.multinomial(probs, 1)], dim=1)
         return idx
 
-# ─────────────────────────────────────────
-# 학습
-# ─────────────────────────────────────────
-model     = GPTLanguageModel().to(device)
-optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+# import할 때는 학습하지 않고, `python korean_model.py`로 실행할 때만 학습합니다.
+if __name__ == "__main__":
+    # ─────────────────────────────────────────
+    # 학습
+    # ─────────────────────────────────────────
+    model     = GPTLanguageModel().to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-print(f"\n학습 시작 (device: {device})")
-print(f"모델 파라미터 수: {sum(p.numel() for p in model.parameters()):,}")
-print(f"  [참고] 영어 모델(n_embd=64): 211,777개")
+    print(f"\n학습 시작 (device: {device})")
+    print(f"모델 파라미터 수: {sum(p.numel() for p in model.parameters()):,}")
+    print(f"  [참고] 영어 모델(n_embd=64): 211,777개")
 
-for step in range(max_iters):
-    if step % eval_interval == 0:
-        losses = estimate_loss(model)
-        print(f"step {step:5d}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
+    for step in range(max_iters):
+        if step % eval_interval == 0:
+            losses = estimate_loss(model)
+            print(f"step {step:5d}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
 
-    xb, yb  = get_batch('train')
-    _, loss = model(xb, yb)
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
+        xb, yb  = get_batch('train')
+        _, loss = model(xb, yb)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
 
-# ─────────────────────────────────────────
-# 체크포인트 저장 (vocab 포함)
-# ─────────────────────────────────────────
-torch.save({'state_dict': model.state_dict(), 'stoi': stoi, 'itos': itos}, checkpoint)
-print(f"\n모델 저장 완료: {checkpoint}")
+    # ─────────────────────────────────────────
+    # 체크포인트 저장 (vocab 포함)
+    # ─────────────────────────────────────────
+    torch.save({'state_dict': model.state_dict(), 'stoi': stoi, 'itos': itos}, checkpoint)
+    print(f"\n모델 저장 완료: {checkpoint}")
 
-# ─────────────────────────────────────────
-# 텍스트 생성
-# ─────────────────────────────────────────
-model.eval()
-context   = torch.zeros((1, 1), dtype=torch.long, device=device)
-generated = model.generate(context, max_new_tokens=300)
-result    = decode(generated[0].tolist())
+    # ─────────────────────────────────────────
+    # 텍스트 생성
+    # ─────────────────────────────────────────
+    model.eval()
+    context   = torch.zeros((1, 1), dtype=torch.long, device=device)
+    generated = model.generate(context, max_new_tokens=300)
+    result    = decode(generated[0].tolist())
 
-print("\n" + "="*60)
-print("생성된 텍스트 (한국어 모델):")
-print("="*60)
-# Windows 콘솔 인코딩 이슈 대비: 파일로도 저장
-with open("korean_generated.txt", "w", encoding="utf-8") as f:
-    f.write(result)
-print("생성 결과 -> korean_generated.txt 에 저장됨")
-try:
-    print(result)
-except UnicodeEncodeError:
-    print("(콘솔 출력 불가 - korean_generated.txt 파일 확인)")
+    print("\n" + "="*60)
+    print("생성된 텍스트 (한국어 모델):")
+    print("="*60)
+    # Windows 콘솔 인코딩 이슈 대비: 파일로도 저장
+    with open("korean_generated.txt", "w", encoding="utf-8") as f:
+        f.write(result)
+    print("생성 결과 -> korean_generated.txt 에 저장됨")
+    try:
+        print(result)
+    except UnicodeEncodeError:
+        print("(콘솔 출력 불가 - korean_generated.txt 파일 확인)")

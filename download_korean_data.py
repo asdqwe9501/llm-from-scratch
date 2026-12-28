@@ -16,7 +16,7 @@ import re
 os.makedirs("data", exist_ok=True)
 
 API     = "https://ko.wikipedia.org/w/api.php"
-TARGET  = 1_000_000
+TARGET  = 4_500_000   # 목표 바이트 (기존 데이터 포함)
 HEADERS = {"User-Agent": "llm-edu-bot/1.0 (educational; contact: test@example.com)"}
 
 
@@ -84,34 +84,61 @@ def clean(text):
     return text.strip()
 
 
-print("알찬 글 카테고리 목록 수집 중...")
-try:
-    featured = get_featured_titles()
-    print(f"  알찬 글 {len(featured)}개 발견")
-except Exception as e:
-    # 카테고리 조회 실패 시 잘 알려진 큰 문서들로 대체
-    print(f"  카테고리 조회 실패 ({e}), 알려진 문서 목록 사용")
-    featured = [
-        "대한민국", "서울특별시", "한국어", "한국의 역사", "조선",
-        "고려", "신라", "백제", "고구려", "세종대왕", "이순신",
-        "한국 전쟁", "일제강점기", "대한민국 임시정부",
-        "김치", "한복", "한글", "태권도", "불교", "유교",
-        "지구", "태양계", "인공지능", "컴퓨터", "인터넷",
-        "물리학", "화학", "생물학", "수학", "철학",
-        "제2차 세계 대전", "제1차 세계 대전", "냉전",
-        "미국", "중국", "일본", "러시아", "유럽 연합",
-        "축구", "야구", "올림픽", "월드컵",
-        "베토벤", "모차르트", "레오나르도 다 빈치",
-        "셰익스피어", "아인슈타인", "뉴턴",
-        "소설", "영화", "음악", "미술",
-    ]
+def long_paragraphs(text):
+    """중복 검사에 쓰는 긴 문단(60자 이상) 집합."""
+    return {p for p in text.split("\n") if len(p) >= 60}
 
-collected = []
-total     = 0
 
-print(f"\n본문 수집 시작 (목표: {TARGET:,} bytes)...")
+# ── 기존 데이터 로드 (추가 모드) ──────────────────────
+existing_text = ""
+if os.path.exists("data/korean.txt"):
+    with open("data/korean.txt", "r", encoding="utf-8") as f:
+        existing_text = f.read()
+    print(f"기존 데이터 로드: {len(existing_text):,}자")
 
-for i, title in enumerate(featured):
+# ── 카테고리 목록 수집 ─────────────────────────────────
+def get_category_titles(category, limit=200):
+    titles = []
+    cmcontinue = None
+    while len(titles) < limit:
+        params = {"action": "query", "list": "categorymembers",
+                  "cmtitle": category, "cmtype": "page",
+                  "cmlimit": "50", "format": "json"}
+        if cmcontinue:
+            params["cmcontinue"] = cmcontinue
+        try:
+            data = api_get(params)
+            titles.extend(m["title"] for m in data["query"]["categorymembers"])
+            if "continue" not in data:
+                break
+            cmcontinue = data["continue"]["cmcontinue"]
+            time.sleep(2)
+        except Exception:
+            break
+    return titles
+
+print("카테고리 목록 수집 중...")
+all_titles = []
+for cat in ["분류:알찬_글", "분류:좋은_글"]:
+    try:
+        t = get_category_titles(cat, limit=300)
+        print(f"  {cat}: {len(t)}개")
+        all_titles.extend(t)
+        time.sleep(2)
+    except Exception as e:
+        print(f"  {cat} 실패: {e}")
+
+# 중복 제거
+all_titles = list(dict.fromkeys(all_titles))
+print(f"  총 {len(all_titles)}개 (중복 제거 후)")
+
+collected = [existing_text] if existing_text else []
+total     = len(existing_text.encode("utf-8"))
+seen      = long_paragraphs(existing_text)
+
+print(f"\n본문 수집 시작 (목표: {TARGET:,} bytes, 현재: {total:,} bytes)...")
+
+for i, title in enumerate(all_titles):
     if total >= TARGET:
         break
     try:
@@ -123,9 +150,16 @@ for i, title in enumerate(featured):
         if len(text) < 300:
             time.sleep(1)
             continue
+        # 긴 문단의 절반 이상이 이미 있으면 같은 문서로 보고 스킵
+        paragraphs = long_paragraphs(text)
+        if paragraphs and len(paragraphs & seen) * 2 >= len(paragraphs):
+            print(f"  [{i+1}/{len(all_titles)}] '{title}' 중복, 건너뜀")
+            time.sleep(1)
+            continue
+        seen |= paragraphs
         collected.append(text)
         total += len(text.encode("utf-8"))
-        print(f"  [{i+1}/{len(featured)}] '{title}' +{len(text):,}자 (누적: {total:,} bytes)")
+        print(f"  [{i+1}/{len(all_titles)}] '{title}' +{len(text):,}자 (누적: {total:,} bytes)")
         time.sleep(2)
     except Exception as e:
         print(f"  [{i+1}] '{title}' 실패: {e}")
