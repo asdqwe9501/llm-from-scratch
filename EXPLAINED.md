@@ -1,246 +1,245 @@
-# 글자 맞히기 로봇의 비밀 (5살 버전)
+# How the Letter-Guessing Robot Works (Explain Like I'm 5)
 
-이 폴더의 코드가 **어떤 구조로 만들어졌고, 왜 그렇게 동작하는지** 쉬운 말로 풀어 쓴 설명서예요.
-각 절은 "쉬운 이야기 → 실제 코드" 순서예요. 예시 확률과 집중도는 저장된 `model.pt`, `korean_model.pt`에서 직접 뽑은 값이에요.
+English | [한국어](EXPLAINED.ko.md)
 
-## 1. 로봇이 하는 일은 딱 하나
+This guide explains how the code is built and why it works. Each part starts with a simple story, then shows the real code. The example probabilities and attention figures were measured on the saved models, `model.pt` and `korean_model.pt`.
 
-**"다음 글자는 뭘까?"** 이것만 해요.
+## 1. The robot has one job
 
-| 로봇에게 보여준 글 | 로봇의 생각 |
+**"What letter comes next?"** That is all it does.
+
+| We show the robot | The robot thinks |
 |---|---|
 | `First Citize` | `n` 83%, `r` 9%, `s` 3% |
 | `KING RICHAR` | `D` 94% |
-| `대한민` | `국` 93% |
-| `제2차 세계 대` | `전` 49%, `학` 10% |
+| `대한민` (the start of "South Korea") | `국` 93% |
 
-글을 쓸 때는 이 일을 반복해요. 한 글자를 맞히고, 그 글자를 뒤에 붙이고, 또 다음 글자를 맞혀요.
+To write a story, it repeats the job: guess a letter, stick it on the end, then guess again.
 
-## 2. 한눈에 보는 구조
+## 2. The whole picture
 
 ```
 "First Citize"
-   │  ① 글자를 번호로 바꾸기
+   │  1. Turn letters into numbers
    ▼
-[번호, 번호, 번호, ...]
-   │  ② 글자 카드 + 자리 카드 더하기
+[number, number, number, ...]
+   │  2. Add a letter card and a seat card
    ▼
-글자마다 숫자 64개짜리 카드
+one card of 64 numbers per letter
    │
-   │  ┌──────────── 블록 (4번 반복) ────────────┐
-   ├─▶│ ③ 값 고르기 → ④ 둘러보기 → 원래 카드에 더하기 │
-   │  │ ⑤ 값 고르기 → ⑥ 생각하기 → 원래 카드에 더하기 │
-   │  └─────────────────────────────────────────┘
+   │  ┌───────────── Block (4 times) ─────────────┐
+   ├─▶│ 3. Even out → 4. Look around → add to card │
+   │  │ 5. Even out → 6. Think       → add to card │
+   │  └────────────────────────────────────────────┘
    ▼
-   │  ⑦ 마지막 값 고르기
-   │  ⑧ 글자마다 점수 매기기 (65개)
+   │  7. Even out one last time
+   │  8. Score all 65 letters
    ▼
-"n이 83%!"
+"It's n, 83%!"
 ```
 
-| 번호 | 코드 이름 | 하는 일 |
+| Step | Name in the code | Job |
 |---|---|---|
-| ① | `stoi`, `encode` | 글자 → 번호 |
-| ② | `token_embedding`, `position_embedding` | 번호 → 뜻과 자리가 담긴 카드 |
-| ③ ⑤ | `ln1`, `ln2` (LayerNorm) | 숫자 크기를 고르게 |
-| ④ | `MultiHeadAttention` | 앞 글자 둘러보기 |
-| ⑥ | `FeedForward` | 혼자 생각하기 |
-| ⑦ | `ln_f` | 마지막으로 고르게 |
-| ⑧ | `lm_head` | 다음 글자 점수표 |
+| 1 | `stoi`, `encode` | Letter → number |
+| 2 | `token_embedding`, `position_embedding` | Number → card with meaning and position |
+| 3, 5 | `ln1`, `ln2` (LayerNorm) | Keep the numbers a similar size |
+| 4 | `MultiHeadAttention` | Look at earlier letters |
+| 6 | `FeedForward` | Think about what was found |
+| 7 | `ln_f` | Even out one last time |
+| 8 | `lm_head` | Score every possible next letter |
 
-## 3. 부품 하나씩 뜯어보기
+## 3. The parts, one by one
 
-### ① 글자를 번호로 (토크나이저)
+### Step 1: Letters become numbers (tokenizer)
 
-로봇은 글자를 몰라요. 숫자만 알아요. 그래서 책에 나온 글자마다 번호표를 붙여요.
+The robot can't read letters, only numbers. So every letter in the book gets a number tag.
 
 ```
 "hello" → [46, 43, 50, 50, 53]
 ```
 
-- 영어 책에는 글자가 65종류 나와요.
-- 한국어 책에는 3,305종류 나와요. `가`, `각`, `간`이 전부 다른 글자이기 때문이에요.
-
 ```python
-chars = sorted(set(text))                      # 나온 글자를 모아 줄 세우기
-stoi  = {ch: i for i, ch in enumerate(chars)}  # 글자 → 번호
-itos  = {i: ch for i, ch in enumerate(chars)}  # 번호 → 글자
+chars = sorted(set(text))                      # line up every letter we saw
+stoi  = {ch: i for i, ch in enumerate(chars)}  # letter → number
+itos  = {i: ch for i, ch in enumerate(chars)}  # number → letter
 ```
 
-이 번호표는 모델과 함께 저장해요. 번호표가 바뀌면 로봇이 엉뚱한 글자를 말하게 돼요.
+The English book has 65 different characters. The Korean one has 3,305, because each syllable block, such as `가` or `각`, counts as its own character.
 
-### ② 글자 카드와 자리 카드 (임베딩)
+The tags are saved with the model. With different tags, the robot would say the wrong letters.
 
-번호 46은 그냥 이름표라 뜻이 없어요. 그래서 글자마다 **숫자 64개가 적힌 카드**를 줘요. 처음엔 아무 숫자나 적혀 있고, 공부하면서 쓸모 있는 숫자로 바뀌어요.
+### Step 2: Letter cards and seat cards (embeddings)
 
-"너 나 좋아해"와 "나 너 좋아해"는 순서가 다르죠? 그래서 "나는 3번째 자리야"라는 **자리 카드**도 더해요.
+The number 46 is only a name tag. So each letter also gets a **card with 64 numbers on it**. They start out random and become useful with practice.
+
+Order matters too: "dog bites man" is not "man bites dog". So we add a **seat card** that says "I'm in seat 3".
 
 ```python
-x = tok_emb + pos_emb     # 글자 카드 + 자리 카드
+x = tok_emb + pos_emb     # letter card + seat card
 ```
 
-자리 카드는 64장뿐이에요. 그래서 로봇은 **한 번에 글자 64개까지만** 볼 수 있어요. 이게 `block_size`예요. 더 긴 글을 쓸 때는 오래된 글자부터 잊어요.
+There are only 64 seat cards, so the robot sees **at most 64 letters at once**. That limit is `block_size`. In longer text, it forgets the oldest letters first.
 
-### ④ 앞 글자 둘러보기 (Attention)
+### Step 4: Looking around (attention)
 
-가장 중요한 부품이에요. 교실에서 친구들에게 도움을 구하는 것과 비슷해요. 모든 글자가 세 가지를 준비해요.
+This is the most important part. It's like asking classmates for help. Every letter prepares three things:
 
-| 이름 | 뜻 |
+| Name | Meaning |
 |---|---|
-| Query (질문) | "나는 이런 걸 찾고 있어!" |
-| Key (이름표) | "나는 이런 걸 갖고 있어!" |
-| Value (내용물) | "내가 줄 수 있는 정보는 이거야" |
+| Query | "Here's what I'm looking for" |
+| Key | "Here's what I have" |
+| Value | "Here's the information I can give you" |
 
-1. 내 질문과 친구 이름표가 얼마나 맞는지 점수를 매겨요.
-2. 점수를 합이 100%가 되는 비율로 바꿔요. 이게 `softmax`예요.
-3. 비율만큼 친구들의 내용물을 섞어서 가져와요.
+1. Score how well my query matches each classmate's key.
+2. Turn the scores into shares that add up to 100%. This is `softmax`.
+3. Mix the classmates' values using those shares.
 
 ```python
-wei = q @ k.transpose(-2, -1) * head_size**-0.5              # 점수
-wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf')) # 미래 가리기
-wei = F.softmax(wei, dim=-1)                                 # 비율로
-return wei @ self.value(x)                                   # 섞기
+wei = q @ k.transpose(-2, -1) * head_size**-0.5              # score
+wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf')) # hide the future
+wei = F.softmax(wei, dim=-1)                                 # shares
+return wei @ self.value(x)                                   # mix
 ```
 
-**왜 미래를 가려요?** 다음 글자를 맞히는 시험인데 답이 보이면 안 되니까요. 뒤쪽 글자의 점수를 `-inf`로 만들면 비율이 0%가 돼요.
+**Why hide the future?** The test is to guess the next letter, so peeking at the answer would be cheating. A score of `-inf` becomes a share of 0%.
 
-**왜 `head_size**-0.5`를 곱해요?** 점수가 너무 크면 한 친구에게만 100% 쏠려서 배우기 어려워져요. 그래서 점수를 살짝 줄여요.
+**Why multiply by `head_size**-0.5`?** If scores get too big, one classmate gets nearly all the attention and learning gets harder. This shrinks them.
 
-### ④-2 눈을 4개로 (Multi-Head)
+### Step 4, continued: Four pairs of eyes (multi-head)
 
-눈이 하나면 한 가지 방식으로만 봐요. 그래서 눈을 4개 달고, 본 것을 이어 붙여요. 64칸을 넷이 나눠서 눈 하나가 16칸씩 맡아요.
+One pair of eyes looks in only one way. So we use four and join what they see. Each handles 16 of the 64 numbers.
 
 ```python
 torch.cat([h(x) for h in self.heads], dim=-1)   # 16 × 4 = 64
 ```
 
-영어 모델은 정말로 눈마다 다른 곳을 봐요. 64번째 글자에서 재 본 평균이에요.
+In the English model, the heads really do look in different places. These are averages measured at the 64th letter:
 
-| 눈 | 주로 보는 곳 |
+| Head | Where it mostly looks |
 |---|---|
-| 1층의 1번 눈 | 8칸보다 더 먼 글자들에 86% |
-| 1층의 2번 눈 | 바로 앞 글자에 56% |
-| 2층의 3번 눈 | 바로 앞 글자에 84% |
+| Layer 1, head 1 | 86% on letters more than 8 back |
+| Layer 1, head 2 | 56% on the letter just before |
+| Layer 2, head 3 | 84% on the letter just before |
 
-README에 나오는 "1번은 주어-동사, 2번은 시제" 같은 설명은 이해를 돕는 비유예요. 누가 역할을 정해 준 게 아니라 공부하다 저절로 나뉜 거예요.
+Nobody gave them these jobs. They came out of training.
 
-### ⑥ 혼자 생각하기 (Feed-Forward)
+### Step 6: Thinking alone (feed-forward)
 
-둘러보기가 재료 모으기라면, 이건 **요리하기**예요. 글자마다 따로따로, 모은 정보를 넓은 책상에 펼쳤다가 다시 정리해요.
+If looking around is gathering ingredients, this is **cooking**. Each letter spreads its information over a bigger table, works on it, then tidies up.
 
 ```
-64칸 → 256칸으로 펼치기 → GELU → 64칸으로 정리
+64 numbers → spread to 256 → GELU → tidy back to 64
 ```
 
-`GELU`는 "쓸모없는 건 줄이고 쓸모 있는 건 통과!" 하는 문이에요. 이런 문이 없으면 계산을 여러 번 겹쳐도 한 번 한 것과 다르지 않아요.
+`GELU` is a gate that turns some signals down and lets others through. Without a gate like this, two of these layers in a row could do no more than one.
 
-### ③⑤ 값 고르기 (LayerNorm)
+### Steps 3 and 5: Evening out (LayerNorm)
 
-한 친구는 속삭이고 한 친구는 소리치면 대화가 안 되죠? LayerNorm은 모두의 **목소리 크기를 비슷하게** 맞춰요.
+If one friend whispers and another shouts, it's hard to talk. LayerNorm brings everyone to a **similar volume**.
 
-### 원래 카드에 더하기 (Residual)
+### Adding to the original card (residual connections)
 
-귓속말 전달 놀이를 하면 말이 점점 바뀌어요. 그래서 원래 쪽지를 항상 같이 넘겨요.
+In a game of telephone, the message changes as it travels. So we always pass the original note along too.
 
 ```python
-x = x + self.sa(self.ln1(x))      # 원래 카드 + 둘러본 결과
-x = x + self.ffwd(self.ln2(x))    # 원래 카드 + 생각한 결과
+x = x + self.sa(self.ln1(x))      # original + what I saw
+x = x + self.ffwd(self.ln2(x))    # original + what I thought
 ```
 
-`x +` 덕분에 층을 쌓아도 원래 정보가 남고, "여기 틀렸어"라는 신호도 아래층까지 잘 내려가요.
+The `x +` keeps the original information as layers pile up. It also helps the "you got this wrong" signal reach the lower layers.
 
-### ⑧ 점수 매기기 (lm_head)
+### Step 8: Keeping score (lm_head)
 
-카드 64칸을 보고 65개 글자마다 점수를 줘요. 점수를 확률로 바꾸고, 그 확률대로 **뽑기**를 해요. 항상 1등만 고르지 않아서 다양한 글이 나와요.
+The robot uses the 64 numbers to score all 65 letters, then turns the scores into probabilities. It **draws** a letter using those odds. It doesn't always pick the favorite, so the writing has variety.
 
-## 4. 로봇은 어떻게 배울까? (학습)
+## 4. How the robot learns
 
-1. **문제 내기:** 책의 아무 데나 펴서 64글자짜리 조각 32개를 가져와요. 정답은 한 칸 뒤의 글자예요.
+1. **Get a question.** Open the book at 32 random places and copy 64 letters from each. The answers are the same text, shifted by one letter.
    ```
-   문제: H e l l
-   정답: e l l o
+   question: H e l l
+   answer:   e l l o
    ```
-2. **찍어 보기:** 모델이 다음 글자를 예측해요.
-3. **채점:** 정답에 확률을 적게 줬을수록 벌점(loss)이 커요.
-4. **범인 찾기:** `loss.backward()`가 "어떤 숫자 때문에 틀렸는지" 거꾸로 계산해요.
-5. **조금 고치기:** `optimizer.step()`이 모든 숫자를 아주 조금 바꿔요.
-6. 영어는 5,000번, 한국어는 7,000번 반복해요.
+2. **Guess.** The model predicts each next letter.
+3. **Grade it.** The less probability it gave the right letter, the bigger the penalty. This is the **loss**.
+4. **Find what went wrong.** `loss.backward()` works backwards to see how each number affected the mistake.
+5. **Fix it a little.** `optimizer.step()` nudges all the numbers slightly.
+6. **Repeat** 5,000 times for English and 7,000 for Korean.
 
-책의 90%로 공부하고, 나머지 10%는 숨겨 둬요. 숨겨 둔 글로 본 점수가 **val loss**예요. 답을 외운 건지 정말 배운 건지 알 수 있어요.
+The robot studies 90% of the book. The other 10% stays hidden, and its score on that part is the **val loss**. It shows whether the robot learned or just memorized.
 
-### 벌점 읽는 법
+### Reading the scores (lower is better)
 
-| | 영어 | 한국어 |
+| | English | Korean |
 |---|---|---|
-| 완전히 찍으면 | log(65) = 4.17 | log(3305) = 8.10 |
-| 공부한 글 | 1.72 | 2.64 |
-| **처음 보는 글** | **1.87** | **3.24** |
+| Pure guessing | log(65) = 4.17 | log(3305) = 8.10 |
+| Text it studied | 1.72 | 2.64 |
+| **Text it never saw** | **1.87** | **3.24** |
 
-한국어는 보기가 3,305개인 객관식이라 훨씬 어려워요. 그래서 두 점수를 바로 비교하면 안 돼요.
+Korean is like a quiz with 3,305 choices per question, so the two languages' scores can't be compared directly.
 
-한국어는 공부한 글(2.64)과 처음 보는 글(3.24)의 차이가 영어보다 커요. 공부한 책에만 익숙한 면이 있다는 뜻이에요.
+Korean also has a wider gap between studied and unseen text (2.64 and 3.24). The robot is partly just used to the book it studied.
 
-## 5. 한 단계씩 똑똑해지는 과정
+## 5. Getting smarter step by step
 
-`step` 파일은 모두 혼자서 실행돼요. 그래서 같은 코드가 반복되지만, 앞 단계와 나란히 놓고 비교하기 좋아요.
+Every `step` file runs on its own. That means repeated code, but it's easy to compare one step with the next.
 
-| 파일 | 새로 단 부품 | 풀린 문제 | val loss |
+| File | New part | What it makes possible | Val loss |
 |---|---|---|---|
-| `step1_bigram.py` | 글자 점수표 | 시작! 바로 앞 글자만 봄 | ~3.3 |
-| `step2_attention.py` | 둘러보기 + 자리 카드 | 앞 글자들을 볼 수 있음 | ~2.5 |
-| `step3_multihead.py` | 눈 4개 | 여러 방식으로 봄 | ~2.3 |
-| `step4_ffn.py` | 생각하기 | 모은 정보를 활용함 | ~2.2 |
-| `step5_transformer.py` | 값 고르기 + 더하기 + 4층 | 깊게 쌓을 수 있음 | ~1.9 |
-| `model.py` | 저장과 불러오기 | 다시 공부하지 않아도 됨 | ~1.9 |
+| `step1_bigram.py` | Letter score table | A start: uses only the previous letter | ~3.3 |
+| `step2_attention.py` | Looking around, seat cards | Uses earlier letters | ~2.5 |
+| `step3_multihead.py` | Four heads | Looks in several ways | ~2.3 |
+| `step4_ffn.py` | Thinking | Makes use of what it gathered | ~2.2 |
+| `step5_transformer.py` | Evening out, adding back, 4 layers | Can be stacked deep | ~1.9 |
+| `model.py` | Save and load | No need to train again | ~1.9 |
 
-이 표의 step 1~5 점수는 README에 기록된 값이에요.
+The scores for steps 1 to 5 are the ones recorded in the README when the project was built.
 
-## 6. 로봇 뇌의 크기 (파라미터)
+## 6. How big is its brain?
 
-파라미터는 공부하면서 바뀌는 숫자예요.
+Parameters are the numbers that change during training.
 
-| 부품 | 영어 | 한국어 |
+| Part | English | Korean |
 |---|---|---|
-| 글자 카드 | 4,160 | 423,040 |
-| 자리 카드 | 4,096 | 8,192 |
-| 블록 4개 | 199,168 | 791,552 |
-| 마지막 값 고르기 | 128 | 256 |
-| 점수 매기기 | 4,225 | 426,345 |
-| **합계** | **211,777** | **1,649,385** |
+| Letter cards | 4,160 | 423,040 |
+| Seat cards | 4,096 | 8,192 |
+| 4 blocks | 199,168 | 791,552 |
+| Final LayerNorm | 128 | 256 |
+| Letter scores | 4,225 | 426,345 |
+| **Total** | **211,777** | **1,649,385** |
 
-한국어는 뇌의 절반쯤이 글자 카드와 점수표예요. 글자 종류가 많기 때문이에요. 카드도 64칸이 아니라 128칸을 써요.
+About half of the Korean brain is letter cards and letter scores, because there are so many characters. Its cards also hold 128 numbers instead of 64.
 
-## 7. 파일들이 이어지는 모습
+## 7. How the files connect
 
 ```
-download_data.py ─────────▶ data/input.txt  ─┬▶ step1 ~ step5
+download_data.py ─────────▶ data/input.txt  ─┬▶ step1 to step5
                                              └▶ model.py ───────▶ model.pt
 
 download_korean_data.py ──▶ data/korean.txt ──▶ korean_model.py ─┬▶ korean_model.pt
                                                                  └▶ korean_generated.txt
 ```
 
-- `python model.py`로 실행하면 공부하고, 저장하고, 글을 써요.
-- `from model import ...`로 불러오면 공부하지 않아요. `if __name__ == "__main__":`이 "직접 실행했을 때만 공부해!"라고 알려 주기 때문이에요.
-- 불러올 때도 `data/` 안의 책은 필요해요. 글자 종류 수를 책에서 세기 때문이에요.
-- 책이 바뀌면 글자 번호도 바뀔 수 있어요. 그러면 다시 학습해야 해요.
-- `download_korean_data.py`는 긴 문단의 절반 이상이 이미 있는 문서를 건너뛰어요. 같은 글을 두 번 공부하지 않게 하려는 거예요.
+- `python model.py` trains, saves and writes some text.
+- `from model import ...` does not train, because the training code sits under `if __name__ == "__main__":`.
+- Importing still needs the text in `data/`, because the code counts the characters there.
+- If the text changes, the number tags can change too, and the model must be retrained.
+- `download_korean_data.py` skips an article if at least half of its long paragraphs are already in the data, so the robot doesn't study the same text twice.
 
-## 8. 이 로봇이 못하는 것
+## 8. What it can't do
 
-- **뜻을 잘 몰라요.** 글자 모양과 순서를 배워서 말투는 비슷하지만 내용은 엉뚱해요.
-- **기억이 짧아요.** 64글자보다 앞은 못 봐요.
-- **대화를 못 해요.** 질문에 답하는 법은 배운 적이 없고, 글을 이어 쓰기만 해요.
+- **It doesn't really understand.** It learned which letters tend to follow which, so it sounds right but makes little sense.
+- **Its memory is short.** It can't see back more than 64 letters.
+- **It can't chat.** It only continues text. Nobody taught it to answer questions.
 
-ChatGPT 같은 큰 모델도 "다음 조각 맞히기"라는 기본 원리는 같아요. 훨씬 큰 뇌로 훨씬 많은 글을 읽고, 글자 대신 더 큰 조각을 쓰고, 대화하는 법까지 따로 배운 점이 달라요.
+Large models such as ChatGPT also work by predicting the next piece of text. They have far bigger brains, read far more, use pieces larger than single letters, and get extra training in conversation.
 
-## 9. 직접 해 볼 실험
+## 9. Experiments to try
 
-| 바꿀 것 | 볼 것 |
+| Change | Question |
 |---|---|
-| `n_layers = 1` | 층이 적으면 점수가 얼마나 나빠질까? |
-| `block_size = 128` | 더 멀리 보면 좋아질까? |
-| `Block`에서 `x +` 지우기 | 지름길이 없으면 배우기 어려워질까? |
-| Dropout 추가 | 한국어의 2.64와 3.24 차이가 줄어들까? |
+| `n_layers = 1` | How much worse is it with fewer layers? |
+| `block_size = 128` | Does seeing further back help? |
+| Remove `x +` in `Block` | Is it harder to learn without the shortcut? |
+| Add dropout | Does the Korean gap between 2.64 and 3.24 shrink? |
 
-실행하면 `model.pt`나 `korean_model.pt`를 덮어써요. 먼저 `checkpoint` 이름을 바꾸세요.
+Training overwrites `model.pt` or `korean_model.pt`, so change the `checkpoint` name first.
